@@ -96,7 +96,18 @@ body {
   background: #22272b; box-shadow: var(--shadow);
   border: 1px solid var(--line);
 }
-canvas { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; touch-action: none; }
+#scene { width: 100%; aspect-ratio: 3 / 2; background: #22272b; overflow: hidden; }
+#scene canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.minimap {
+  position: absolute; top: 16px; right: 16px; z-index: 2;
+  width: 150px; height: 100px; border-radius: 9px;
+  background: rgba(8, 12, 10, .62); pointer-events: none;
+}
+.flash {
+  position: absolute; inset: 0; z-index: 3;
+  background: rgba(255, 70, 70, .32); opacity: 0;
+  pointer-events: none; transition: opacity .08s linear;
+}
 
 .overlay {
   position: absolute; inset: 0; z-index: 5;

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#fbf8f1">
-  <meta name="description" content="Park It — a free, offline-friendly car parking simulator. Steer, reverse, park perfectly.">
-  <title>Park It — Free Parking Simulator</title>
+  <meta name="description" content="Park It — a free, offline-friendly 3D car parking simulator. Steer, reverse, park perfectly.">
+  <title>Park It — Free 3D Parking Simulator</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -18,10 +18,11 @@
       <span class="brand-mark" aria-hidden="true">P</span>
       <div class="brand-copy">
         <strong>Park It</strong>
-        <small>Free parking simulator</small>
+        <small>Free 3D parking simulator</small>
       </div>
     </div>
     <div class="top-actions">
+      <button class="icon-btn" id="cameraBtn" type="button" title="Toggle camera" aria-label="Toggle camera">🎥</button>
       <button class="icon-btn" id="soundBtn" type="button" aria-pressed="true" title="Sound on" aria-label="Sound on">🔊</button>
       <button class="icon-btn" id="themeBtn" type="button" title="Toggle dark mode" aria-label="Toggle dark mode">🌙</button>
     </div>
@@ -37,7 +38,9 @@
     </section>
 
     <div class="game-wrap" id="gameWrap">
-      <canvas id="game" width="960" height="640" aria-label="Parking simulator game area"></canvas>
+      <div id="scene" aria-label="3D parking simulator game area"></div>
+      <canvas class="minimap" id="minimap" width="150" height="100" aria-hidden="true"></canvas>
+      <div class="flash" id="flash" aria-hidden="true"></div>
 
       <div class="overlay" id="overlay" hidden>
         <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
@@ -60,6 +63,7 @@
         <span><kbd>A</kbd>/<kbd>←</kbd> Left</span>
         <span><kbd>D</kbd>/<kbd>→</kbd> Right</span>
         <span><kbd>Space</kbd> Handbrake</span>
+        <span><kbd>C</kbd> Camera</span>
         <span><kbd>R</kbd> Restart</span>
       </div>
 
@@ -74,9 +78,10 @@
       <div class="level-row" id="levelRow" aria-label="Select level"></div>
     </section>
 
-    <p class="footer-note">Free · Offline · No account · No ads</p>
+    <p class="footer-note">Free · Offline · 3D · No account · No ads</p>
   </main>
 
+  <script src="three.min.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

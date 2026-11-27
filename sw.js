@@ -1,5 +1,5 @@
-const CACHE = "park-it-v1";
-const CORE = ["./", "./index.html", "./style.css", "./game.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE = "park-it-v2";
+const CORE = ["./", "./index.html", "./style.css", "./game.js", "./three.min.js", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
