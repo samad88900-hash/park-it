@@ -87,6 +87,7 @@
   let engineGain = null;
   let engineFilter = null;
   let frameCount = 0;
+  let lastFrameAt = performance.now();
   let seed = 7;
   let buildings = [];
   let traffic = [];
@@ -937,6 +938,7 @@
 
   function frame(now) {
     frameCount++;
+    lastFrameAt = now;
     const dt = Math.min(.033, (now - lastTime) / 1000);
     lastTime = now;
     if (flash > 0) flash = Math.max(0, flash - dt);
@@ -1037,4 +1039,7 @@
   initThree();
   loadLevel(0, true);
   requestAnimationFrame(frame);
+  setInterval(() => {
+    if (performance.now() - lastFrameAt > 400) frame(performance.now());
+  }, 250);
 })();
