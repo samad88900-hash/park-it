@@ -1,5 +1,5 @@
-/* Park It — free, offline-friendly 3D parking simulator. Three.js (local, MIT).
-   Physics stays in a simple 960x640 plane; rendering maps it to a 3D world. */
+/* Park It — free, offline-friendly 3D city driving game. Three.js (local, MIT).
+   No paid API, no CDN at runtime. Roads, traffic and missions are procedural. */
 (function () {
   "use strict";
 
@@ -7,60 +7,63 @@
   const W = 960;
   const H = 640;
   const TAU = Math.PI * 2;
+  const ROAD_H = [140, 320, 500];
+  const ROAD_V = [160, 400, 640, 880];
+  const ROAD_W = 70;
+  const CAR = { len: 56, wid: 30, wheelbase: 34, maxSteer: .62, accel: 190, reverse: 120, brake: 300, max: 230, maxRev: 120 };
 
-  const CAR = { len: 56, wid: 30, wheelbase: 34, maxSteer: 0.62, accel: 190, reverse: 120, brake: 300, max: 230, maxRev: 120 };
-
-  const levels = [
+  const missions = [
     {
-      name: "Straight Bay",
-      intro: "Drive forward into the green bay. Keep it slow and straight.",
-      par: 24,
-      start: { x: 160, y: 180, angle: 0 },
-      slot: { x: 720, y: 180, w: 130, h: 68, angle: 0 },
-      obstacles: [
-        { x: 720, y: 112, w: 160, h: 18, kind: "wall" },
-        { x: 720, y: 248, w: 160, h: 18, kind: "wall" },
-        { x: 720, y: 62, w: 118, h: 52, kind: "car", color: "#4b6570" },
-        { x: 720, y: 298, w: 118, h: 52, kind: "car", color: "#8a6b52" },
-        { x: 862, y: 142, w: 14, h: 14, kind: "cone" },
-        { x: 862, y: 218, w: 14, h: 14, kind: "cone" }
+      name: "Bay Park",
+      goal: "Reach the green bay and stop.",
+      intro: "Drive east along the road into the green bay. Brake and stop inside it.",
+      par: 24, traffic: 2,
+      start: { x: 200, y: 124, angle: 0 },
+      checkpoints: [{ x: 820, y: 124, angle: 0, stop: true, label: "Parking bay" }]
+    },
+    {
+      name: "City Delivery",
+      goal: "Pick up at gold, drop at green.",
+      intro: "Collect the package at the gold pin, then deliver it across the city. Watch the traffic.",
+      par: 58, traffic: 6,
+      start: { x: 200, y: 124, angle: 0 },
+      checkpoints: [
+        { x: 640, y: 384, r: 34, label: "Pickup" },
+        { x: 160, y: 484, angle: 0, stop: true, label: "Drop-off" }
       ]
     },
     {
-      name: "Parallel Park",
-      intro: "Slot between two cars. Use reverse and small steering moves.",
-      par: 42,
-      start: { x: 150, y: 470, angle: 0 },
-      slot: { x: 560, y: 470, w: 132, h: 68, angle: 0 },
-      obstacles: [
-        { x: 560, y: 388, w: 620, h: 16, kind: "wall" },
-        { x: 560, y: 552, w: 620, h: 16, kind: "wall" },
-        { x: 424, y: 470, w: 112, h: 54, kind: "car", color: "#6b7280" },
-        { x: 696, y: 470, w: 112, h: 54, kind: "car", color: "#3f6f8a" },
-        { x: 300, y: 470, w: 14, h: 14, kind: "cone" }
+      name: "Taxi Run",
+      goal: "Pick up the fare, drop at the hotel.",
+      intro: "Busy streets ahead. Pick up the fare at gold, then drop it at the green hotel pin.",
+      par: 75, traffic: 9,
+      start: { x: 200, y: 304, angle: 0 },
+      checkpoints: [
+        { x: 400, y: 484, r: 34, label: "Pickup" },
+        { x: 880, y: 484, angle: 0, stop: true, label: "Hotel" }
       ]
     },
     {
-      name: "Tight Garage",
-      intro: "Turn into the vertical bay. Watch the walls and the cone.",
-      par: 55,
-      start: { x: 170, y: 520, angle: 0 },
-      slot: { x: 780, y: 300, w: 124, h: 68, angle: -Math.PI / 2 },
-      obstacles: [
-        { x: 716, y: 300, w: 18, h: 190, kind: "wall" },
-        { x: 844, y: 300, w: 18, h: 190, kind: "wall" },
-        { x: 780, y: 205, w: 146, h: 18, kind: "wall" },
-        { x: 600, y: 420, w: 14, h: 14, kind: "cone" },
-        { x: 470, y: 250, w: 120, h: 52, kind: "car", color: "#7a5c5c" }
+      name: "City Sprint",
+      goal: "Clear 4 checkpoints fast.",
+      intro: "Four checkpoints through the city. Keep moving, dodge the traffic, beat the clock.",
+      par: 85, traffic: 12,
+      start: { x: 200, y: 124, angle: 0 },
+      checkpoints: [
+        { x: 400, y: 124, r: 36, label: "Checkpoint 1" },
+        { x: 640, y: 304, r: 36, label: "Checkpoint 2" },
+        { x: 880, y: 484, r: 36, label: "Checkpoint 3" },
+        { x: 400, y: 484, r: 36, label: "Checkpoint 4" }
       ]
     }
   ];
 
-  const BEST_KEY = "parkit.best";
+  const BEST_KEY = "parkit.city.best";
   const THEME_KEY = "parkit.theme";
 
   let levelIndex = 0;
-  let level = levels[0];
+  let mission = missions[0];
+  let phase = 0;
   let state = "intro";
   let overlayMode = "intro";
   let cameraMode = "chase";
@@ -83,17 +86,24 @@
   let engineOsc = null;
   let engineGain = null;
   let engineFilter = null;
+  let seed = 7;
+  let buildings = [];
+  let traffic = [];
 
   let scene = null;
   let camera = null;
   let topCamera = null;
   let renderer = null;
   let staticGroup = null;
+  let trafficGroup = null;
+  let marker = null;
   let playerMesh = null;
+  let trafficLights = [];
 
   const els = {
     level: byId("hudLevel"), time: byId("hudTime"), damage: byId("hudDamage"),
-    gear: byId("hudGear"), sensor: byId("hudSensor"),
+    gear: byId("hudGear"), speed: byId("hudSpeed"), sensor: byId("hudSensor"),
+    missionName: byId("missionName"), missionGoal: byId("missionGoal"),
     overlay: byId("overlay"), icon: byId("overlayIcon"), title: byId("overlayTitle"),
     text: byId("overlayText"), stars: byId("overlayStars"),
     primary: byId("overlayPrimary"), secondary: byId("overlaySecondary"),
@@ -106,6 +116,7 @@
   function byId(id) { return document.getElementById(id); }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function norm(a) { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; }
+  function rand() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
 
   function readBest() {
     try {
@@ -113,23 +124,13 @@
       return v && typeof v === "object" ? v : {};
     } catch (_) { return {}; }
   }
-
   function writeBest() {
     try { localStorage.setItem(BEST_KEY, JSON.stringify(bestMap)); } catch (_) {}
   }
 
-  function resetCar() {
-    car = {
-      x: level.start.x, y: level.start.y, angle: level.start.angle,
-      speed: 0, steer: 0, damage: 0, lastHit: 0
-    };
-    elapsed = 0;
-    hold = 0;
-    nearestDist = 999;
-    flash = 0;
-    shake = 0;
-    lastAccel = 0;
-    wheelSpin = 0;
+  function onRoad(x, y) {
+    return ROAD_H.some(ry => Math.abs(y - ry) < ROAD_W / 2 + 6) ||
+           ROAD_V.some(rx => Math.abs(x - rx) < ROAD_W / 2 + 6);
   }
 
   function makeCarMesh(color, L, Wd, isPlayer) {
@@ -142,7 +143,6 @@
     const depth = Wd * .9;
     const radius = .22 * (L / 2.24);
 
-    /* Side silhouette: low bonnet, sloped glass, short boot. */
     const profile = new THREE.Shape();
     profile.moveTo(-halfL, .22);
     profile.lineTo(halfL, .22);
@@ -169,8 +169,6 @@
       color: 0x12212a, roughness: .16, metalness: .55,
       transparent: true, opacity: .92, side: THREE.DoubleSide
     });
-
-    /* Side windows */
     const side = new THREE.Shape();
     side.moveTo(L * .14, .82);
     side.lineTo(L * .00, 1.16);
@@ -184,20 +182,17 @@
       tilt.add(pane);
     });
 
-    /* Front and rear glass, following the roof slope */
     function slopedGlass(x1, y1, x2, y2) {
       const dx = x2 - x1, dy = y2 - y1;
       const len = Math.hypot(dx, dy);
-      const angle = Math.atan2(-dx, dy);
       const pane = new THREE.Mesh(new THREE.BoxGeometry(.05, len, depth * .82), glassMat);
       pane.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0);
-      pane.rotation.z = angle;
+      pane.rotation.z = Math.atan2(-dx, dy);
       tilt.add(pane);
     }
     slopedGlass(L * .20, .78, L * .02, 1.18);
     slopedGlass(-L * .24, 1.24, -L * .36, .84);
 
-    /* Grille, lights and mirrors */
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x0c1115, roughness: .6 });
     const grille = new THREE.Mesh(new THREE.BoxGeometry(.06, .16, depth * .52), darkMat);
     grille.position.set(halfL + .015, .43, 0);
@@ -228,7 +223,6 @@
       tilt.add(m);
     });
 
-    /* Wheels: pivot steers, mesh spins around the axle. */
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: .95 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0xb9c0c4, roughness: .35, metalness: .65 });
     const wheelGeo = new THREE.CylinderGeometry(radius, radius, .17, 18);
@@ -254,16 +248,18 @@
     return root;
   }
 
-  function addStaticBox(x, y, z, w, h, d, color, opacity) {
+  function addBox(group, x, y, z, w, h, d, color, opts) {
+    const o = opts || {};
     const mat = new THREE.MeshStandardMaterial({
-      color: color, roughness: .9,
-      transparent: opacity !== undefined, opacity: opacity === undefined ? 1 : opacity
+      color: color, roughness: o.roughness === undefined ? .85 : o.roughness,
+      metalness: o.metalness || 0,
+      transparent: o.opacity !== undefined, opacity: o.opacity === undefined ? 1 : o.opacity
     });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     mesh.position.set(x, y, z);
-    mesh.castShadow = true;
+    mesh.castShadow = o.cast !== false;
     mesh.receiveShadow = true;
-    staticGroup.add(mesh);
+    group.add(mesh);
     return mesh;
   }
 
@@ -280,82 +276,114 @@
     }
   }
 
-  function buildStatic() {
+  function buildCity() {
     if (!staticGroup) return;
     clearGroup(staticGroup);
+    trafficLights = [];
+    buildings = [];
+    seed = 7;
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(W * S, H * S),
-      new THREE.MeshStandardMaterial({ color: 0x2b3135, roughness: 1 })
+      new THREE.MeshStandardMaterial({ color: 0x8d9a8f, roughness: 1 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(W * S / 2, 0, H * S / 2);
     ground.receiveShadow = true;
     staticGroup.add(ground);
 
-    addStaticBox(W * S / 2, .4, 0, W * S, .8, .5, 0x6a7178);
-    addStaticBox(W * S / 2, .4, H * S, W * S, .8, .5, 0x6a7178);
-    addStaticBox(0, .4, H * S / 2, .5, .8, H * S, 0x6a7178);
-    addStaticBox(W * S, .4, H * S / 2, .5, .8, H * S, 0x6a7178);
+    const roadMat = 0x3b4248;
+    ROAD_H.forEach(ry => addBox(staticGroup, W * S / 2, .015, ry * S, W * S, .03, ROAD_W * S, roadMat, { cast: false }));
+    ROAD_V.forEach(rx => addBox(staticGroup, rx * S, .016, H * S / 2, ROAD_W * S, .03, H * S, roadMat, { cast: false }));
 
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .11 });
-    for (let x = 100; x < W - 100; x += 150) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(70 * S, .02, .12), lineMat);
-      line.position.set(x * S, .012, H * S / 2);
-      staticGroup.add(line);
-    }
-
-    const s = level.slot;
-    const slotGroup = new THREE.Group();
-    slotGroup.position.set(s.x * S, .02, s.y * S);
-    slotGroup.rotation.y = -(s.angle || 0);
-
-    const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(s.w * S, s.h * S),
-      new THREE.MeshBasicMaterial({ color: 0x5cc09e, transparent: true, opacity: .22, side: THREE.DoubleSide })
-    );
-    pad.rotation.x = -Math.PI / 2;
-    slotGroup.add(pad);
-
-    const edge = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(s.w * S, .04, s.h * S)),
-      new THREE.LineBasicMaterial({ color: 0x7ce0bd })
-    );
-    slotGroup.add(edge);
-
-    const arrow = new THREE.Mesh(
-      new THREE.ConeGeometry(.24, .7, 14),
-      new THREE.MeshBasicMaterial({ color: 0x7ce0bd })
-    );
-    arrow.rotation.z = -Math.PI / 2;
-    arrow.position.set(-s.w * S / 2 + 1.1, .12, 0);
-    slotGroup.add(arrow);
-    staticGroup.add(slotGroup);
-
-    for (const o of level.obstacles) {
-      if (o.kind === "car") {
-        const m = makeCarMesh(o.color || "#64748b", o.w * S, o.h * S, false);
-        m.position.set(o.x * S, 0, o.y * S);
-        m.rotation.y = -(o.angle || 0);
-        staticGroup.add(m);
-      } else if (o.kind === "cone") {
-        const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(.22, .6, 14),
-          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: .8 })
-        );
-        cone.position.set(o.x * S, .3, o.y * S);
-        cone.castShadow = true;
-        staticGroup.add(cone);
-      } else {
-        addStaticBox(o.x * S, .38, o.y * S, o.w * S, .76, o.h * S, 0x6a7178);
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf2f4ef, transparent: true, opacity: .55 });
+    ROAD_H.forEach(ry => {
+      for (let x = 40; x < W - 20; x += 62) {
+        if (ROAD_V.some(rx => Math.abs(x - rx) < 48)) continue;
+        const l = new THREE.Mesh(new THREE.BoxGeometry(26 * S, .01, .12), lineMat);
+        l.position.set(x * S, .04, ry * S);
+        staticGroup.add(l);
       }
-    }
+    });
+    ROAD_V.forEach(rx => {
+      for (let y = 30; y < H - 20; y += 62) {
+        if (ROAD_H.some(ry => Math.abs(y - ry) < 48)) continue;
+        const l = new THREE.Mesh(new THREE.BoxGeometry(.12, .01, 26 * S), lineMat);
+        l.position.set(rx * S, .04, y * S);
+        staticGroup.add(l);
+      }
+    });
+
+    const blockX = [[0, 125], [195, 365], [435, 605], [675, 845], [915, 960]];
+    const blockY = [[0, 105], [175, 285], [355, 465], [535, 640]];
+    const palette = [0xc9b7a3, 0xb9c2c6, 0xd0c0ad, 0xaab7bd, 0xcbb9b0, 0xbcc6b5];
+    blockX.forEach((bx) => blockY.forEach((by) => {
+      const x0 = bx[0] + 7, x1 = bx[1] - 7, y0 = by[0] + 7, y1 = by[1] - 7;
+      if (x1 - x0 < 18 || y1 - y0 < 18) return;
+      addBox(staticGroup, (x0 + x1) / 2 * S, .05, (y0 + y1) / 2 * S,
+        (x1 - x0) * S, .1, (y1 - y0) * S, 0xc4c8c0, { cast: false });
+
+      const split = (x1 - x0) > 120 && rand() > .35;
+      const pieces = split
+        ? [[x0, (x0 + x1) / 2 - 5], [(x0 + x1) / 2 + 5, x1]]
+        : [[x0, x1]];
+      pieces.forEach(([px0, px1]) => {
+        const w = (px1 - px0) * (.7 + rand() * .22);
+        const h = (y1 - y0) * (.62 + rand() * .3);
+        const cx = (px0 + px1) / 2 + (rand() - .5) * 8;
+        const cy = (y0 + y1) / 2 + (rand() - .5) * 8;
+        const height = 1.4 + rand() * 3.6;
+        const color = palette[Math.floor(rand() * palette.length)];
+        addBox(staticGroup, cx * S, .1 + height / 2, cy * S, w * S, height, h * S, color);
+        buildings.push({ x: cx, y: cy, w: w, h: h, angle: 0, kind: "building" });
+
+        const winMat = new THREE.MeshBasicMaterial({ color: 0xffe8a8, transparent: true, opacity: .72 });
+        const floors = Math.max(1, Math.floor(height / .8));
+        for (let f = 0; f < floors; f++) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(w * S * .66, .1, .02), winMat);
+          strip.position.set(cx * S, .55 + f * .8, cy * S + h * S / 2 + .012);
+          staticGroup.add(strip);
+        }
+      });
+    }));
+
+    ROAD_H.forEach(ry => ROAD_V.forEach(rx => {
+      const px = rx * S, pz = ry * S;
+      addBox(staticGroup, px + .9, .8, pz + .9, .08, 1.6, .08, 0x4b555c);
+      const hMat = new THREE.MeshBasicMaterial({ color: 0x44d17a });
+      const vMat = new THREE.MeshBasicMaterial({ color: 0xcf3b3b });
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(.12, .18, .12), hMat);
+      hl.position.set(px + .9, 1.62, pz + .9);
+      const vl = new THREE.Mesh(new THREE.BoxGeometry(.12, .18, .12), vMat);
+      vl.position.set(px + .72, 1.62, pz + 1.08);
+      staticGroup.add(hl); staticGroup.add(vl);
+      trafficLights.push({ h: hMat, v: vMat });
+    }));
+
+    marker = new THREE.Group();
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x37e08c, transparent: true, opacity: .85, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(.62, .07, 8, 28), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = .1;
+    marker.add(ring);
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0x37e08c });
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(.22, .55, 12), arrowMat);
+    arrow.position.y = 1.7;
+    marker.add(arrow);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(.32, .32, 1.5, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x37e08c, transparent: true, opacity: .12, side: THREE.DoubleSide })
+    );
+    beam.position.y = .8;
+    marker.add(beam);
+    marker.userData = { ringMat: ringMat, arrowMat: arrowMat, beamMat: beam.material, arrow: arrow };
+    staticGroup.add(marker);
   }
 
   function initThree() {
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x20262a);
-    scene.fog = new THREE.Fog(0x20262a, 34, 95);
+    scene.background = new THREE.Color(0x9fc5e2);
+    scene.fog = new THREE.Fog(0x9fc5e2, 38, 110);
 
     camera = new THREE.PerspectiveCamera(55, 1.5, .1, 300);
     topCamera = new THREE.PerspectiveCamera(48, 1.5, .1, 300);
@@ -367,9 +395,9 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     els.sceneWrap.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x39434a, .9));
-    const sun = new THREE.DirectionalLight(0xffffff, .85);
-    sun.position.set(12, 22, 8);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x6d7a72, 1.05));
+    const sun = new THREE.DirectionalLight(0xfff3dc, .95);
+    sun.position.set(14, 24, 10);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -30;
@@ -379,11 +407,14 @@
     scene.add(sun);
 
     staticGroup = new THREE.Group();
+    trafficGroup = new THREE.Group();
     scene.add(staticGroup);
+    scene.add(trafficGroup);
 
     playerMesh = makeCarMesh(0xe8eef2, CAR.len * S, CAR.wid * S, true);
     scene.add(playerMesh);
 
+    buildCity();
     resize();
     window.addEventListener("resize", resize);
   }
@@ -399,80 +430,87 @@
     topCamera.updateProjectionMatrix();
   }
 
-  function syncPlayer(inp, dt) {
-    if (!playerMesh) return;
-    playerMesh.position.set(car.x * S, 0, car.y * S);
-    playerMesh.rotation.y = -car.angle;
-
-    const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
-    const tilt = playerMesh.userData.tilt;
-    tilt.rotation.x = clamp(car.steer * speedRatio * .11, -.09, .09);
-    tilt.rotation.z = clamp(lastAccel * .0008, -.07, .07);
-    tilt.position.y = Math.sin(performance.now() * .018) * Math.min(.018, speedRatio * .018);
-
-    const braking = inp.down || inp.brake;
-    playerMesh.userData.brakeMat.color.setHex(braking ? 0xff3b3b : 0x8f2020);
-    playerMesh.userData.brakeMat.emissive.setHex(braking ? 0xff2222 : 0x000000);
-    playerMesh.userData.brakeMat.emissiveIntensity = braking ? .9 : 0;
-
-    wheelSpin += (car.speed * dt) / playerMesh.userData.wheelRadius;
-    for (const w of playerMesh.userData.wheels) {
-      if (w.front) w.pivot.rotation.y = -car.steer * .55;
-      w.tire.rotation.z = -wheelSpin;
-      w.rim.rotation.z = -wheelSpin;
-    }
-
-    if (engineOsc && engineGain && engineFilter && audioCtx) {
-      const t = audioCtx.currentTime;
-      engineOsc.frequency.setTargetAtTime(58 + Math.abs(car.speed) * 1.15, t, .08);
-      engineFilter.frequency.setTargetAtTime(420 + speedRatio * 900, t, .08);
-      const vol = (soundOn && state === "playing") ? .008 + speedRatio * .018 : 0;
-      engineGain.gain.setTargetAtTime(vol, t, .1);
-    }
+  function trafficAngle(t) {
+    if (t.axis === "h") return t.dir > 0 ? 0 : Math.PI;
+    return t.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
   }
 
-  function updateCamera(dt) {
-    if (!camera || !car) return;
-    const hx = Math.cos(car.angle);
-    const hz = Math.sin(car.angle);
-    if (cameraMode === "chase") {
-      const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
-      const dist = 7.6 - speedRatio * 1.1;
-      const height = 5.1 - speedRatio * .55;
-      const fov = 55 + speedRatio * 7;
-      if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
-      const target = new THREE.Vector3(car.x * S, .75, car.y * S);
-      const desired = new THREE.Vector3(car.x * S - hx * dist, height, car.y * S - hz * dist);
-      camera.position.lerp(desired, Math.min(1, dt * 5));
-      camera.up.set(0, 1, 0);
-      camera.lookAt(target.clone().add(new THREE.Vector3(hx * 2.2, 0, hz * 2.2)));
-    } else {
-      topCamera.position.set(car.x * S, 26, car.y * S + .01);
-      topCamera.up.set(0, 0, -1);
-      topCamera.lookAt(car.x * S, 0, car.y * S);
-    }
+  function trafficRect(t) {
+    return t.axis === "h"
+      ? { x: t.pos, y: t.lane, w: CAR.len, h: CAR.wid, angle: trafficAngle(t) }
+      : { x: t.lane, y: t.pos, w: CAR.len, h: CAR.wid, angle: trafficAngle(t) };
   }
+
+  function spawnTraffic() {
+    if (!trafficGroup) return;
+    clearGroup(trafficGroup);
+    traffic = [];
+    const colors = [0xe0b444, 0x4d7fa3, 0xa85b52, 0x6d8f70, 0xd7d9d4, 0x7d6a9c, 0xcf7b45];
+    for (let i = 0; i < mission.traffic; i++) {
+      const axis = rand() > .5 ? "h" : "v";
+      const dir = rand() > .5 ? 1 : -1;
+      let lane, pos;
+      if (axis === "h") {
+        lane = ROAD_H[Math.floor(rand() * ROAD_H.length)] + (dir > 0 ? -16 : 16);
+        pos = 60 + rand() * (W - 120);
+        if (Math.abs(lane - mission.start.y) < 26 && Math.abs(pos - mission.start.x) < 150) pos += 190 * dir;
+      } else {
+        lane = ROAD_V[Math.floor(rand() * ROAD_V.length)] + (dir > 0 ? -16 : 16);
+        pos = 40 + rand() * (H - 80);
+      }
+      const mesh = makeCarMesh(colors[Math.floor(rand() * colors.length)], CAR.len * S, CAR.wid * S, false);
+      trafficGroup.add(mesh);
+      traffic.push({ mesh: mesh, axis: axis, lane: lane, dir: dir, pos: pos, base: 55 + rand() * 48, speed: 45 });
+    }
+    traffic.forEach(t => syncTraffic(t));
+  }
+
+  function syncTraffic(t) {
+    const angle = trafficAngle(t);
+    if (t.axis === "h") t.mesh.position.set(t.pos * S, 0, t.lane * S);
+    else t.mesh.position.set(t.lane * S, 0, t.pos * S);
+    t.mesh.rotation.y = -angle;
+  }
+
+  function resetCar() {
+    car = {
+      x: mission.start.x, y: mission.start.y, angle: mission.start.angle,
+      speed: 0, steer: 0, damage: 0, lastHit: 0
+    };
+    phase = 0;
+    elapsed = 0;
+    hold = 0;
+    nearestDist = 999;
+    flash = 0;
+    shake = 0;
+    lastAccel = 0;
+    wheelSpin = 0;
+    spawnTraffic();
+  }
+
+  function currentTarget() { return mission.checkpoints[phase] || null; }
 
   function buildLevelButtons() {
     els.levelRow.innerHTML = "";
-    levels.forEach((lv, i) => {
+    missions.forEach((m, i) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "level-btn" + (i === levelIndex ? " active" : "");
       b.textContent = String(i + 1);
-      b.title = lv.name;
-      b.setAttribute("aria-label", "Level " + (i + 1) + ": " + lv.name);
+      b.title = m.name;
+      b.setAttribute("aria-label", "Mission " + (i + 1) + ": " + m.name);
       b.addEventListener("click", () => loadLevel(i, true));
       els.levelRow.appendChild(b);
     });
   }
 
   function loadLevel(index, showIntro) {
-    levelIndex = clamp(index, 0, levels.length - 1);
-    level = levels[levelIndex];
+    levelIndex = clamp(index, 0, missions.length - 1);
+    mission = missions[levelIndex];
     resetCar();
-    buildStatic();
     buildLevelButtons();
+    els.missionName.textContent = "Mission " + (levelIndex + 1) + " · " + mission.name;
+    els.missionGoal.textContent = mission.goal;
     if (showIntro) showOverlay("intro");
     else hideOverlay();
   }
@@ -483,27 +521,26 @@
     els.overlay.hidden = false;
     els.stars.hidden = mode !== "win";
     els.secondary.hidden = mode === "intro";
-
     if (mode === "intro") {
-      els.icon.textContent = "🅿️";
-      els.title.textContent = "Level " + (levelIndex + 1) + " · " + level.name;
-      els.text.textContent = level.intro + " Press W / ↑ or the ▲ button.";
+      els.icon.textContent = "🚗";
+      els.title.textContent = "Mission " + (levelIndex + 1) + " · " + mission.name;
+      els.text.textContent = mission.intro + " Press W / ↑ or ▲ to drive.";
       els.primary.textContent = "Drive";
     } else if (mode === "win") {
       const stars = computeStars();
       const score = computeScore(stars);
       const prev = bestMap[levelIndex] || 0;
       if (score > prev) { bestMap[levelIndex] = score; writeBest(); }
-      els.icon.textContent = "🏆";
-      els.title.textContent = "Parked!";
+      els.icon.textContent = "🏁";
+      els.title.textContent = "Mission complete!";
       els.text.textContent = "Time " + elapsed.toFixed(1) + "s · Damage " + Math.round(car.damage) + "% · Best " + (bestMap[levelIndex] || score);
       els.stars.textContent = "★".repeat(stars) + "☆".repeat(3 - stars);
-      els.primary.textContent = levelIndex < levels.length - 1 ? "Next level" : "Play again";
+      els.primary.textContent = levelIndex < missions.length - 1 ? "Next mission" : "Play again";
       els.secondary.textContent = "Retry";
     } else {
       els.icon.textContent = "💥";
-      els.title.textContent = "Too much damage";
-      els.text.textContent = "Take it slower. Reverse gently and tap the brakes.";
+      els.title.textContent = "Car wrecked";
+      els.text.textContent = "Slow down near traffic and buildings. Tap ▼ or Space to brake.";
       els.primary.textContent = "Retry";
     }
   }
@@ -516,13 +553,12 @@
   }
 
   function computeStars() {
-    if (elapsed <= level.par && car.damage < 8) return 3;
-    if (elapsed <= level.par * 1.6 && car.damage < 25) return 2;
+    if (elapsed <= mission.par && car.damage < 10) return 3;
+    if (elapsed <= mission.par * 1.6 && car.damage < 28) return 2;
     return 1;
   }
-
   function computeScore(stars) {
-    return Math.max(0, stars * 1000 + Math.max(0, Math.round((level.par - elapsed) * 12)) - Math.round(car.damage * 4));
+    return Math.max(0, stars * 1000 + Math.max(0, Math.round((mission.par - elapsed) * 12)) - Math.round(car.damage * 4));
   }
 
   function input() {
@@ -581,7 +617,6 @@
       y: rect.y + x * s + y * c
     }));
   }
-
   function axes(points) {
     const out = [];
     for (let i = 0; i < points.length; i++) {
@@ -592,7 +627,6 @@
     }
     return out;
   }
-
   function rectsOverlap(a, b) {
     const ca = corners(a), cb = corners(b);
     for (const ax of axes(ca).concat(axes(cb))) {
@@ -602,11 +636,7 @@
     }
     return true;
   }
-
-  function carRect() {
-    return { x: car.x, y: car.y, w: CAR.len, h: CAR.wid, angle: car.angle };
-  }
-
+  function carRect() { return { x: car.x, y: car.y, w: CAR.len, h: CAR.wid, angle: car.angle }; }
   function distPointRect(px, py, rect) {
     const a = -(rect.angle || 0);
     const c = Math.cos(a), s = Math.sin(a);
@@ -618,9 +648,81 @@
     return Math.hypot(lx - cx, ly - cy);
   }
 
+  function nearestAhead(t) {
+    let best = Infinity;
+    for (const o of traffic) {
+      if (o === t || o.axis !== t.axis || o.dir !== t.dir || Math.abs(o.lane - t.lane) > 18) continue;
+      const d = (o.pos - t.pos) * t.dir;
+      if (d > 0 && d < best) best = d;
+    }
+    const lateral = t.axis === "h" ? Math.abs(car.y - t.lane) : Math.abs(car.x - t.lane);
+    if (lateral < 28) {
+      const p = t.axis === "h" ? car.x : car.y;
+      const d = (p - t.pos) * t.dir;
+      if (d > 0 && d < best) best = d;
+    }
+    const cycle = (performance.now() / 1000) % 12;
+    const green = t.axis === "h" ? cycle < 6 : cycle >= 6;
+    if (!green) {
+      const cross = t.axis === "h" ? ROAD_V : ROAD_H;
+      for (const c of cross) {
+        const d = (c - t.pos) * t.dir;
+        if (d > 0 && d < 60 && d < best) best = d;
+      }
+    }
+    return best;
+  }
+
+  function updateTraffic(dt) {
+    for (const t of traffic) {
+      const ahead = nearestAhead(t);
+      let target = t.base;
+      if (ahead < 85) target = t.base * clamp((ahead - 20) / 65, 0, 1);
+      t.speed += (target - t.speed) * Math.min(1, dt * 4);
+      t.pos += t.dir * t.speed * dt;
+      const limit = t.axis === "h" ? W : H;
+      if (t.pos < -80) t.pos = limit + 80;
+      if (t.pos > limit + 80) t.pos = -80;
+      syncTraffic(t);
+    }
+    const cycle = (performance.now() / 1000) % 12;
+    const hGreen = cycle < 6;
+    for (const l of trafficLights) {
+      l.h.color.setHex(hGreen ? 0x44d17a : 0xcf3b3b);
+      l.v.color.setHex(hGreen ? 0xcf3b3b : 0x44d17a);
+    }
+  }
+
+  function checkMission(dt) {
+    const target = currentTarget();
+    if (!target) return;
+    const d = Math.hypot(car.x - target.x, car.y - target.y);
+    if (target.stop) {
+      const aligned = Math.abs(norm(car.angle - (target.angle || 0))) < .3;
+      if (d < 26 && aligned && Math.abs(car.speed) < 12) hold += dt;
+      else hold = 0;
+      if (hold > .55) showOverlay("win");
+    } else if (d < (target.r || 34)) {
+      phase++;
+      hold = 0;
+      beep(900, .09, .05);
+      if (phase >= mission.checkpoints.length) showOverlay("win");
+    }
+  }
+
+  function hitCar(now, impact) {
+    if (now - car.lastHit < 280) return;
+    car.damage = Math.min(100, car.damage + Math.max(2, impact * .11));
+    car.lastHit = now;
+    flash = .32;
+    shake = Math.min(12, impact * .2);
+    beep(150, .13, .07);
+  }
+
   function update(dt, now) {
     const inp = input();
     const prev = { x: car.x, y: car.y, angle: car.angle, speed: car.speed };
+    updateTraffic(dt);
 
     const steerTarget = (inp.left ? -1 : 0) + (inp.right ? 1 : 0);
     car.steer += (steerTarget * CAR.maxSteer - car.steer) * Math.min(1, dt * 9);
@@ -629,10 +731,9 @@
     else if (inp.down) {
       if (car.speed > 8) car.speed -= CAR.brake * dt;
       else car.speed -= CAR.reverse * dt;
-    } else {
-      car.speed *= Math.pow(.94, dt * 60);
-    }
+    } else car.speed *= Math.pow(.94, dt * 60);
     if (inp.brake) car.speed *= Math.pow(.82, dt * 60);
+    if (!onRoad(car.x, car.y)) car.speed *= Math.pow(.88, dt * 60);
     car.speed = clamp(car.speed, -CAR.maxRev, CAR.max);
     lastAccel = (car.speed - prev.speed) / Math.max(dt, .001);
 
@@ -640,87 +741,144 @@
     car.x += Math.cos(car.angle) * car.speed * dt;
     car.y += Math.sin(car.angle) * car.speed * dt;
 
+    const cr = carRect();
     let hit = car.x < 30 || car.x > W - 30 || car.y < 30 || car.y > H - 30;
-    if (!hit) {
-      const cr = carRect();
-      for (const o of level.obstacles) {
-        if (rectsOverlap(cr, o)) { hit = true; break; }
-      }
+    if (!hit) for (const b of buildings) {
+      if (rectsOverlap(cr, b)) { hit = true; break; }
+    }
+    if (!hit) for (const t of traffic) {
+      if (rectsOverlap(cr, trafficRect(t))) { hit = true; break; }
     }
     if (hit) {
       car.x = prev.x; car.y = prev.y; car.angle = prev.angle;
-      const impact = Math.abs(prev.speed);
       car.speed = -prev.speed * .12;
-      if (now - car.lastHit > 280) {
-        car.damage = Math.min(100, car.damage + Math.max(2, impact * .11));
-        car.lastHit = now;
-        flash = .32;
-        shake = Math.min(12, impact * .2);
-        beep(150, .13, .07);
-      }
+      hitCar(now, Math.abs(prev.speed));
     }
 
     nearestDist = 999;
-    for (const o of level.obstacles) {
-      const d = distPointRect(car.x, car.y, o) - CAR.wid / 2;
+    for (const b of buildings) {
+      const d = distPointRect(car.x, car.y, b) - CAR.wid / 2;
       if (d < nearestDist) nearestDist = d;
     }
-
+    for (const t of traffic) {
+      const d = distPointRect(car.x, car.y, trafficRect(t)) - CAR.wid / 2;
+      if (d < nearestDist) nearestDist = d;
+    }
     const interval = nearestDist < 42 ? 120 : nearestDist < 85 ? 260 : nearestDist < 140 ? 480 : 0;
     if (interval && now - lastBeep > interval) {
       beep(nearestDist < 42 ? 1050 : 760, .045, .035);
       lastBeep = now;
     }
 
-    const parked = isParked() && !hit;
-    hold = parked ? hold + dt : 0;
     elapsed = (now - startTime) / 1000;
-
-    if (hold > .55) showOverlay("win");
-    else if (car.damage >= 100) showOverlay("lose");
+    if (state === "playing") checkMission(dt);
+    if (state === "playing" && car.damage >= 100) showOverlay("lose");
   }
 
-  function isParked() {
-    const s = level.slot;
-    const dist = Math.hypot(car.x - s.x, car.y - s.y);
-    const angleDiff = Math.abs(norm(car.angle - (s.angle || 0)));
-    return dist < 17 && angleDiff < .20 && Math.abs(car.speed) < 12;
+  function syncPlayer(inp, dt) {
+    if (!playerMesh) return;
+    playerMesh.position.set(car.x * S, 0, car.y * S);
+    playerMesh.rotation.y = -car.angle;
+
+    const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
+    const tilt = playerMesh.userData.tilt;
+    tilt.rotation.x = clamp(car.steer * speedRatio * .11, -.09, .09);
+    tilt.rotation.z = clamp(lastAccel * .0008, -.07, .07);
+    tilt.position.y = Math.sin(performance.now() * .018) * Math.min(.018, speedRatio * .018);
+
+    const braking = inp.down || inp.brake;
+    playerMesh.userData.brakeMat.color.setHex(braking ? 0xff3b3b : 0x8f2020);
+    playerMesh.userData.brakeMat.emissive.setHex(braking ? 0xff2222 : 0x000000);
+    playerMesh.userData.brakeMat.emissiveIntensity = braking ? .9 : 0;
+
+    wheelSpin += (car.speed * dt) / playerMesh.userData.wheelRadius;
+    for (const w of playerMesh.userData.wheels) {
+      if (w.front) w.pivot.rotation.y = -car.steer * .55;
+      w.tire.rotation.z = -wheelSpin;
+      w.rim.rotation.z = -wheelSpin;
+    }
+    if (engineOsc && engineGain && engineFilter && audioCtx) {
+      const t = audioCtx.currentTime;
+      engineOsc.frequency.setTargetAtTime(58 + Math.abs(car.speed) * 1.15, t, .08);
+      engineFilter.frequency.setTargetAtTime(420 + speedRatio * 900, t, .08);
+      engineGain.gain.setTargetAtTime((soundOn && state === "playing") ? .008 + speedRatio * .018 : 0, t, .1);
+    }
+  }
+
+  function updateCamera(dt) {
+    if (!camera || !car) return;
+    const hx = Math.cos(car.angle);
+    const hz = Math.sin(car.angle);
+    if (cameraMode === "chase") {
+      const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
+      const dist = 7.6 - speedRatio * 1.1;
+      const height = 5.1 - speedRatio * .55;
+      const fov = 55 + speedRatio * 7;
+      if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      const target = new THREE.Vector3(car.x * S, .75, car.y * S);
+      const desired = new THREE.Vector3(car.x * S - hx * dist, height, car.y * S - hz * dist);
+      camera.position.lerp(desired, Math.min(1, dt * 5));
+      camera.up.set(0, 1, 0);
+      camera.lookAt(target.clone().add(new THREE.Vector3(hx * 2.2, 0, hz * 2.2)));
+    } else {
+      topCamera.position.set(car.x * S, 26, car.y * S + .01);
+      topCamera.up.set(0, 0, -1);
+      topCamera.lookAt(car.x * S, 0, car.y * S);
+    }
+  }
+
+  function drawMarker(now) {
+    if (!marker) return;
+    const target = currentTarget();
+    marker.visible = !!target && state !== "win";
+    if (!target) return;
+    marker.position.set(target.x * S, .03, target.y * S);
+    const pulse = 1 + Math.sin(now * .005) * .08;
+    marker.scale.set(pulse, 1, pulse);
+    marker.userData.arrow.position.y = 1.7 + Math.sin(now * .004) * .12;
+    const color = target.stop ? 0x37e08c : 0xffc94d;
+    marker.userData.ringMat.color.setHex(color);
+    marker.userData.arrowMat.color.setHex(color);
+    marker.userData.beamMat.color.setHex(color);
   }
 
   function drawMinimap() {
     const c = mctx;
     c.clearRect(0, 0, mini.width, mini.height);
     const sx = mini.width / W, sy = mini.height / H;
-
-    c.fillStyle = "rgba(255,255,255,.05)";
+    c.fillStyle = "rgba(140,155,145,.22)";
     c.fillRect(0, 0, mini.width, mini.height);
+    c.fillStyle = "rgba(45,52,58,.75)";
+    ROAD_H.forEach(ry => c.fillRect(0, (ry - ROAD_W / 2) * sy, mini.width, ROAD_W * sy));
+    ROAD_V.forEach(rx => c.fillRect((rx - ROAD_W / 2) * sx, 0, ROAD_W * sx, mini.height));
+    c.fillStyle = "rgba(30,36,40,.42)";
+    for (const b of buildings) c.fillRect((b.x - b.w / 2) * sx, (b.y - b.h / 2) * sy, b.w * sx, b.h * sy);
 
-    const s = level.slot;
-    c.save();
-    c.translate(s.x * sx, s.y * sy);
-    c.rotate(s.angle || 0);
-    c.fillStyle = "rgba(92,192,158,.45)";
-    c.fillRect(-s.w * sx / 2, -s.h * sy / 2, s.w * sx, s.h * sy);
-    c.restore();
-
-    c.fillStyle = "rgba(255,255,255,.24)";
-    for (const o of level.obstacles) {
-      if (o.kind === "wall") continue;
-      c.fillRect((o.x - o.w / 2) * sx, (o.y - o.h / 2) * sy, Math.max(2, o.w * sx), Math.max(2, o.h * sy));
+    const target = currentTarget();
+    if (target) {
+      c.fillStyle = target.stop ? "#37e08c" : "#ffc94d";
+      c.beginPath();
+      c.arc(target.x * sx, target.y * sy, 4, 0, TAU);
+      c.fill();
     }
-
+    c.fillStyle = "#e5a94b";
+    for (const t of traffic) {
+      const x = (t.axis === "h" ? t.pos : t.lane) * sx;
+      const y = (t.axis === "h" ? t.lane : t.pos) * sy;
+      c.fillRect(x - 1.5, y - 1.5, 3, 3);
+    }
     c.fillStyle = "#ffffff";
     c.beginPath();
     c.arc(car.x * sx, car.y * sy, 3.5, 0, TAU);
     c.fill();
   }
 
-  function draw(dt) {
+  function draw(dt, now) {
     if (!renderer) return;
     const inp = input();
     syncPlayer(inp, dt);
     updateCamera(dt);
-
+    drawMarker(now);
     const active = cameraMode === "chase" ? camera : topCamera;
     if (shake > 0) {
       active.position.x += (Math.random() - .5) * shake * .03;
@@ -732,13 +890,18 @@
   }
 
   function updateHud() {
-    els.level.textContent = (levelIndex + 1) + " / " + levels.length;
+    els.level.textContent = (levelIndex + 1) + " / " + missions.length;
     els.time.textContent = (state === "playing" ? elapsed : 0).toFixed(1) + "s";
     els.damage.textContent = Math.round(car.damage) + "%";
     els.gear.textContent = car.speed > 2 ? "D" : car.speed < -2 ? "R" : "N";
+    els.speed.textContent = Math.round(Math.abs(car.speed) * .36) + " km/h";
     const sensor = nearestDist < 42 ? "Near!" : nearestDist < 85 ? "Close" : nearestDist < 140 ? "Watch" : "Clear";
     els.sensor.textContent = sensor;
     els.sensor.style.color = nearestDist < 42 ? "var(--red)" : nearestDist < 85 ? "var(--gold)" : "var(--text)";
+    const target = currentTarget();
+    if (target && state === "playing") {
+      els.missionGoal.textContent = (target.label ? target.label + " · " : "") + mission.goal;
+    }
   }
 
   function toggleCamera() {
@@ -754,7 +917,8 @@
     if (flash > 0) flash = Math.max(0, flash - dt);
     if (shake > 0) shake = Math.max(0, shake - dt * 30);
     if (state === "playing") update(dt, now);
-    draw(dt);
+    else updateTraffic(dt);
+    draw(dt, now);
     updateHud();
     requestAnimationFrame(frame);
   }
@@ -762,7 +926,7 @@
   els.primary.addEventListener("click", () => {
     ensureAudio();
     if (overlayMode === "intro") hideOverlay();
-    else if (overlayMode === "win") loadLevel(levelIndex < levels.length - 1 ? levelIndex + 1 : 0, true);
+    else if (overlayMode === "win") loadLevel(levelIndex < missions.length - 1 ? levelIndex + 1 : 0, true);
     else loadLevel(levelIndex, false);
   });
   els.secondary.addEventListener("click", () => { ensureAudio(); loadLevel(levelIndex, false); });
@@ -827,20 +991,20 @@
 
   window.ParkIt = {
     getState: () => ({
-      level: levelIndex + 1, state: state, camera: cameraMode,
-      x: Math.round(car.x), y: Math.round(car.y),
-      angle: Number(car.angle.toFixed(3)), speed: Number(car.speed.toFixed(1)),
-      damage: Math.round(car.damage), elapsed: Number(elapsed.toFixed(2)),
-      sensor: Math.round(nearestDist), hold: Number(hold.toFixed(2)),
+      mission: levelIndex + 1, name: mission.name, phase: phase, targets: mission.checkpoints.length,
+      state: state, camera: cameraMode,
+      x: Math.round(car.x), y: Math.round(car.y), angle: Number(car.angle.toFixed(3)),
+      speed: Number(car.speed.toFixed(1)), damage: Math.round(car.damage),
+      elapsed: Number(elapsed.toFixed(2)), sensor: Math.round(nearestDist), hold: Number(hold.toFixed(2)),
+      traffic: traffic.length,
+      trafficPos: traffic.slice(0, 4).map(t => ({ a: t.axis, p: Math.round(t.pos), l: Math.round(t.lane), d: t.dir, s: Math.round(t.speed) })),
+      lightH: ((performance.now() / 1000) % 12) < 6,
       wheels: playerMesh ? playerMesh.userData.wheels.length : 0,
-      wheelSteer: playerMesh ? Number(playerMesh.userData.wheels[0].pivot.rotation.y.toFixed(3)) : 0,
-      wheelSpin: playerMesh ? Number(playerMesh.userData.wheels[0].tire.rotation.z.toFixed(2)) : 0,
-      tiltX: playerMesh ? Number(playerMesh.userData.tilt.rotation.x.toFixed(3)) : 0,
-      tiltZ: playerMesh ? Number(playerMesh.userData.tilt.rotation.z.toFixed(3)) : 0,
-      brakeColor: playerMesh ? playerMesh.userData.brakeMat.color.getHexString() : null
+      wheelSpin: playerMesh ? Number(playerMesh.userData.wheels[0].tire.rotation.z.toFixed(1)) : 0
     }),
     loadLevel: (i) => loadLevel(i, true),
-    restart: () => loadLevel(levelIndex, false)
+    restart: () => loadLevel(levelIndex, false),
+    _warp: (x, y, a) => { car.x = x; car.y = y; car.angle = a === undefined ? 0 : a; car.speed = 0; }
   };
 
   setTheme((() => { try { return localStorage.getItem(THEME_KEY) || "light"; } catch (_) { return "light"; } })());
