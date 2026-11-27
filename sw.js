@@ -1,4 +1,4 @@
-const CACHE = "park-it-v5";
+const CACHE = "park-it-v6";
 const CORE = ["./", "./index.html", "./style.css", "./game.js", "./three.min.js", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (event) => {

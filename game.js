@@ -86,6 +86,7 @@
   let engineOsc = null;
   let engineGain = null;
   let engineFilter = null;
+  let frameCount = 0;
   let seed = 7;
   let buildings = [];
   let traffic = [];
@@ -447,17 +448,25 @@
     traffic = [];
     const colors = [0xe0b444, 0x4d7fa3, 0xa85b52, 0x6d8f70, 0xd7d9d4, 0x7d6a9c, 0xcf7b45];
     for (let i = 0; i < mission.traffic; i++) {
-      const axis = rand() > .5 ? "h" : "v";
+      const axis = levelIndex === 0 ? "h" : (rand() > .5 ? "h" : "v");
       const dir = rand() > .5 ? 1 : -1;
       let lane, pos;
       if (axis === "h") {
-        lane = ROAD_H[Math.floor(rand() * ROAD_H.length)] + (dir > 0 ? -16 : 16);
+        const roads = levelIndex === 0 ? ROAD_H.slice(1) : ROAD_H;
+        lane = roads[Math.floor(rand() * roads.length)] + (dir > 0 ? -16 : 16);
         pos = 60 + rand() * (W - 120);
         if (Math.abs(lane - mission.start.y) < 26 && Math.abs(pos - mission.start.x) < 150) pos += 190 * dir;
       } else {
         lane = ROAD_V[Math.floor(rand() * ROAD_V.length)] + (dir > 0 ? -16 : 16);
         pos = 40 + rand() * (H - 80);
       }
+      let guard = 0;
+      while (guard++ < 8 && mission.checkpoints.some((cp) => {
+        if (!cp.stop) return false;
+        const x = axis === "h" ? pos : lane;
+        const y = axis === "h" ? lane : pos;
+        return Math.hypot(x - cp.x, y - cp.y) < 95;
+      })) pos += 150 * dir;
       const mesh = makeCarMesh(colors[Math.floor(rand() * colors.length)], CAR.len * S, CAR.wid * S, false);
       trafficGroup.add(mesh);
       traffic.push({ mesh: mesh, axis: axis, lane: lane, dir: dir, pos: pos, base: 55 + rand() * 48, speed: 45 });
@@ -663,7 +672,10 @@
     }
     const cycle = (performance.now() / 1000) % 12;
     const green = t.axis === "h" ? cycle < 6 : cycle >= 6;
-    if (!green) {
+    const tx = t.axis === "h" ? t.pos : t.lane;
+    const ty = t.axis === "h" ? t.lane : t.pos;
+    const nearGoal = mission.checkpoints.some((cp) => cp.stop && Math.hypot(tx - cp.x, ty - cp.y) < 85);
+    if (!green && !nearGoal) {
       const cross = t.axis === "h" ? ROAD_V : ROAD_H;
       for (const c of cross) {
         const d = (c - t.pos) * t.dir;
@@ -678,6 +690,9 @@
       const ahead = nearestAhead(t);
       let target = t.base;
       if (ahead < 85) target = t.base * clamp((ahead - 20) / 65, 0, 1);
+      const tx = t.axis === "h" ? t.pos : t.lane;
+      const ty = t.axis === "h" ? t.lane : t.pos;
+      if (mission.checkpoints.some((cp) => cp.stop && Math.hypot(tx - cp.x, ty - cp.y) < 95)) target = Math.max(target, t.base * 1.25);
       t.speed += (target - t.speed) * Math.min(1, dt * 4);
       t.pos += t.dir * t.speed * dt;
       const limit = t.axis === "h" ? W : H;
@@ -743,15 +758,24 @@
 
     const cr = carRect();
     let hit = car.x < 30 || car.x > W - 30 || car.y < 30 || car.y > H - 30;
+    let hitTraffic = null;
     if (!hit) for (const b of buildings) {
       if (rectsOverlap(cr, b)) { hit = true; break; }
     }
     if (!hit) for (const t of traffic) {
-      if (rectsOverlap(cr, trafficRect(t))) { hit = true; break; }
+      if (rectsOverlap(cr, trafficRect(t))) { hit = true; hitTraffic = t; break; }
     }
     if (hit) {
       car.x = prev.x; car.y = prev.y; car.angle = prev.angle;
-      car.speed = -prev.speed * .12;
+      if (hitTraffic) {
+        car.x -= Math.cos(prev.angle) * 18;
+        car.y -= Math.sin(prev.angle) * 18;
+        car.x = clamp(car.x, 32, W - 32);
+        car.y = clamp(car.y, 32, H - 32);
+        hitTraffic.pos += hitTraffic.dir * 48;
+        hitTraffic.speed = hitTraffic.base;
+      }
+      car.speed = -Math.abs(prev.speed) * .12 - 6;
       hitCar(now, Math.abs(prev.speed));
     }
 
@@ -912,6 +936,7 @@
   }
 
   function frame(now) {
+    frameCount++;
     const dt = Math.min(.033, (now - lastTime) / 1000);
     lastTime = now;
     if (flash > 0) flash = Math.max(0, flash - dt);
@@ -997,6 +1022,7 @@
       speed: Number(car.speed.toFixed(1)), damage: Math.round(car.damage),
       elapsed: Number(elapsed.toFixed(2)), sensor: Math.round(nearestDist), hold: Number(hold.toFixed(2)),
       traffic: traffic.length,
+      frames: frameCount,
       trafficPos: traffic.slice(0, 4).map(t => ({ a: t.axis, p: Math.round(t.pos), l: Math.round(t.lane), d: t.dir, s: Math.round(t.speed) })),
       lightH: ((performance.now() / 1000) % 12) < 6,
       wheels: playerMesh ? playerMesh.userData.wheels.length : 0,
