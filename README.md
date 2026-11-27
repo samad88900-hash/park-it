@@ -26,7 +26,8 @@ Touch buttons are shown below the canvas on mobile.
 
 ## Features
 
-- Real 3D scene: cars, cones, walls, shadows and chase/top cameras
+- Real 3D scene: sculpted car bodies, turning wheels, brake lights, body roll, cones, walls, shadows and chase/top cameras
+- Free WebAudio engine hum that rises with speed
 - Three levels: straight bay, parallel park, tight garage
 - Simple car physics with steering, reverse and handbrake
 - Parking sensors with free WebAudio beeps
@@ -41,7 +42,7 @@ Touch buttons are shown below the canvas on mobile.
 - `style.css` — light/dark UI
 - `game.js` — physics, levels, 3D rendering, audio, storage
 - `three.min.js` — local Three.js r128 (MIT), no runtime CDN
-- `sw.js` — offline cache (`park-it-v2`)
+- `sw.js` — offline cache (`park-it-v3`)
 - `manifest.webmanifest` + `icon.svg` — PWA shell
 
 Free stack only: browser APIs, localStorage, WebAudio, Netlify/any static host.

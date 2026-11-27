@@ -78,6 +78,11 @@
   let audioCtx = null;
   let soundOn = true;
   let bestMap = readBest();
+  let lastAccel = 0;
+  let wheelSpin = 0;
+  let engineOsc = null;
+  let engineGain = null;
+  let engineFilter = null;
 
   let scene = null;
   let camera = null;
@@ -123,49 +128,130 @@
     nearestDist = 999;
     flash = 0;
     shake = 0;
+    lastAccel = 0;
+    wheelSpin = 0;
   }
 
   function makeCarMesh(color, L, Wd, isPlayer) {
-    const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: color, roughness: .55, metalness: .08 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(L, .5, Wd), bodyMat);
-    body.position.y = .5;
+    const root = new THREE.Group();
+    const tilt = new THREE.Group();
+    root.add(tilt);
+    root.userData.tilt = tilt;
+
+    const halfL = L / 2;
+    const depth = Wd * .9;
+    const radius = .22 * (L / 2.24);
+
+    /* Side silhouette: low bonnet, sloped glass, short boot. */
+    const profile = new THREE.Shape();
+    profile.moveTo(-halfL, .22);
+    profile.lineTo(halfL, .22);
+    profile.quadraticCurveTo(halfL + .06, .30, halfL, .66);
+    profile.lineTo(L * .20, .76);
+    profile.lineTo(L * .02, 1.20);
+    profile.lineTo(-L * .24, 1.26);
+    profile.lineTo(-L * .38, .82);
+    profile.lineTo(-halfL, .74);
+    profile.closePath();
+
+    const bodyGeo = new THREE.ExtrudeGeometry(profile, {
+      depth: depth, bevelEnabled: true, bevelSize: .05,
+      bevelThickness: .05, bevelSegments: 2, curveSegments: 6
+    });
+    bodyGeo.translate(0, 0, -depth / 2);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: color, roughness: .38, metalness: .32 });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.castShadow = true;
     body.receiveShadow = true;
-    group.add(body);
+    tilt.add(body);
 
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x14232c, roughness: .35, metalness: .2 });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(L * .52, .42, Wd * .86), glassMat);
-    roof.position.set(-L * .07, .94, 0);
-    roof.castShadow = true;
-    group.add(roof);
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x12212a, roughness: .16, metalness: .55,
+      transparent: true, opacity: .92, side: THREE.DoubleSide
+    });
 
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .95 });
-    const radius = .22 * (L / 2.24);
-    const wheelGeo = new THREE.CylinderGeometry(radius, radius, .16, 12);
+    /* Side windows */
+    const side = new THREE.Shape();
+    side.moveTo(L * .14, .82);
+    side.lineTo(L * .00, 1.16);
+    side.lineTo(-L * .22, 1.20);
+    side.lineTo(-L * .34, .86);
+    side.closePath();
+    const sideGeo = new THREE.ShapeGeometry(side);
+    [-1, 1].forEach((sign) => {
+      const pane = new THREE.Mesh(sideGeo, glassMat);
+      pane.position.z = sign * (depth / 2 + .012);
+      tilt.add(pane);
+    });
+
+    /* Front and rear glass, following the roof slope */
+    function slopedGlass(x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      const angle = Math.atan2(-dx, dy);
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(.05, len, depth * .82), glassMat);
+      pane.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0);
+      pane.rotation.z = angle;
+      tilt.add(pane);
+    }
+    slopedGlass(L * .20, .78, L * .02, 1.18);
+    slopedGlass(-L * .24, 1.24, -L * .36, .84);
+
+    /* Grille, lights and mirrors */
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0c1115, roughness: .6 });
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(.06, .16, depth * .52), darkMat);
+    grille.position.set(halfL + .015, .43, 0);
+    tilt.add(grille);
+
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xffedb0, emissive: isPlayer ? 0xffd36b : 0x000000,
+      emissiveIntensity: .75, roughness: .3
+    });
+    [depth * .32, -depth * .32].forEach((z) => {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(.09, .13, .22), headMat);
+      h.position.set(halfL - .03, .60, z);
+      tilt.add(h);
+    });
+
+    const brakeMat = new THREE.MeshStandardMaterial({ color: 0x8f2020, emissive: 0x000000, roughness: .4 });
+    [depth * .32, -depth * .32].forEach((z) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(.09, .13, .22), brakeMat);
+      b.position.set(-halfL + .03, .56, z);
+      tilt.add(b);
+    });
+    root.userData.brakeMat = brakeMat;
+
+    const mirrorMat = new THREE.MeshStandardMaterial({ color: color, roughness: .5 });
+    [depth / 2 + .08, -depth / 2 - .08].forEach((z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(.16, .10, .16), mirrorMat);
+      m.position.set(L * .12, .92, z);
+      tilt.add(m);
+    });
+
+    /* Wheels: pivot steers, mesh spins around the axle. */
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: .95 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xb9c0c4, roughness: .35, metalness: .65 });
+    const wheelGeo = new THREE.CylinderGeometry(radius, radius, .17, 18);
     wheelGeo.rotateX(Math.PI / 2);
-    [[L * .3, Wd / 2], [L * .3, -Wd / 2], [-L * .3, Wd / 2], [-L * .3, -Wd / 2]].forEach(([x, z]) => {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.position.set(x, radius + .05, z);
-      w.castShadow = true;
-      group.add(w);
-    });
+    const rimGeo = new THREE.CylinderGeometry(radius * .62, radius * .62, .18, 14);
+    rimGeo.rotateX(Math.PI / 2);
 
-    const headMat = new THREE.MeshBasicMaterial({ color: isPlayer ? 0xfff3c4 : 0xd9d2b9 });
-    [Wd * .3, -Wd * .3].forEach((z) => {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(.08, .12, .18), headMat);
-      h.position.set(L / 2 - .02, .58, z);
-      group.add(h);
+    const wheels = [];
+    [[L * .31, depth / 2 + .03, true], [L * .31, -depth / 2 - .03, true],
+     [-L * .31, depth / 2 + .03, false], [-L * .31, -depth / 2 - .03, false]].forEach(([x, z, front]) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, radius + .02, z);
+      tilt.add(pivot);
+      const tire = new THREE.Mesh(wheelGeo, tireMat);
+      tire.castShadow = true;
+      pivot.add(tire);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      pivot.add(rim);
+      wheels.push({ pivot, tire, rim, front });
     });
-
-    const brakeMat = new THREE.MeshBasicMaterial({ color: 0x8f2f2f });
-    [Wd * .3, -Wd * .3].forEach((z) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(.08, .12, .18), brakeMat);
-      b.position.set(-L / 2 + .02, .58, z);
-      group.add(b);
-    });
-    group.userData.brakeMat = brakeMat;
-    return group;
+    root.userData.wheels = wheels;
+    root.userData.wheelRadius = radius;
+    return root;
   }
 
   function addStaticBox(x, y, z, w, h, d, color, opacity) {
@@ -313,11 +399,36 @@
     topCamera.updateProjectionMatrix();
   }
 
-  function syncPlayer(inp) {
+  function syncPlayer(inp, dt) {
     if (!playerMesh) return;
     playerMesh.position.set(car.x * S, 0, car.y * S);
     playerMesh.rotation.y = -car.angle;
-    playerMesh.userData.brakeMat.color.setHex((inp.down || inp.brake) ? 0xff3333 : 0x8f2f2f);
+
+    const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
+    const tilt = playerMesh.userData.tilt;
+    tilt.rotation.x = clamp(car.steer * speedRatio * .11, -.09, .09);
+    tilt.rotation.z = clamp(lastAccel * .0008, -.07, .07);
+    tilt.position.y = Math.sin(performance.now() * .018) * Math.min(.018, speedRatio * .018);
+
+    const braking = inp.down || inp.brake;
+    playerMesh.userData.brakeMat.color.setHex(braking ? 0xff3b3b : 0x8f2020);
+    playerMesh.userData.brakeMat.emissive.setHex(braking ? 0xff2222 : 0x000000);
+    playerMesh.userData.brakeMat.emissiveIntensity = braking ? .9 : 0;
+
+    wheelSpin += (car.speed * dt) / playerMesh.userData.wheelRadius;
+    for (const w of playerMesh.userData.wheels) {
+      if (w.front) w.pivot.rotation.y = -car.steer * .55;
+      w.tire.rotation.z = -wheelSpin;
+      w.rim.rotation.z = -wheelSpin;
+    }
+
+    if (engineOsc && engineGain && engineFilter && audioCtx) {
+      const t = audioCtx.currentTime;
+      engineOsc.frequency.setTargetAtTime(58 + Math.abs(car.speed) * 1.15, t, .08);
+      engineFilter.frequency.setTargetAtTime(420 + speedRatio * 900, t, .08);
+      const vol = (soundOn && state === "playing") ? .008 + speedRatio * .018 : 0;
+      engineGain.gain.setTargetAtTime(vol, t, .1);
+    }
   }
 
   function updateCamera(dt) {
@@ -325,11 +436,16 @@
     const hx = Math.cos(car.angle);
     const hz = Math.sin(car.angle);
     if (cameraMode === "chase") {
-      const target = new THREE.Vector3(car.x * S, .7, car.y * S);
-      const desired = new THREE.Vector3(car.x * S - hx * 7.5, 5.2, car.y * S - hz * 7.5);
+      const speedRatio = clamp(Math.abs(car.speed) / CAR.max, 0, 1);
+      const dist = 7.6 - speedRatio * 1.1;
+      const height = 5.1 - speedRatio * .55;
+      const fov = 55 + speedRatio * 7;
+      if (Math.abs(camera.fov - fov) > .05) { camera.fov = fov; camera.updateProjectionMatrix(); }
+      const target = new THREE.Vector3(car.x * S, .75, car.y * S);
+      const desired = new THREE.Vector3(car.x * S - hx * dist, height, car.y * S - hz * dist);
       camera.position.lerp(desired, Math.min(1, dt * 5));
       camera.up.set(0, 1, 0);
-      camera.lookAt(target.clone().add(new THREE.Vector3(hx * 2, 0, hz * 2)));
+      camera.lookAt(target.clone().add(new THREE.Vector3(hx * 2.2, 0, hz * 2.2)));
     } else {
       topCamera.position.set(car.x * S, 26, car.y * S + .01);
       topCamera.up.set(0, 0, -1);
@@ -424,7 +540,20 @@
     try {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (audioCtx.state === "suspended") audioCtx.resume();
-    } catch (_) { audioCtx = null; }
+      if (!engineOsc) {
+        engineOsc = audioCtx.createOscillator();
+        engineFilter = audioCtx.createBiquadFilter();
+        engineGain = audioCtx.createGain();
+        engineOsc.type = "sawtooth";
+        engineOsc.frequency.value = 58;
+        engineFilter.type = "lowpass";
+        engineFilter.frequency.value = 420;
+        engineFilter.Q.value = 1.2;
+        engineGain.gain.value = 0;
+        engineOsc.connect(engineFilter).connect(engineGain).connect(audioCtx.destination);
+        engineOsc.start();
+      }
+    } catch (_) { audioCtx = null; engineOsc = null; engineGain = null; engineFilter = null; }
   }
 
   function beep(freq, dur, vol) {
@@ -505,6 +634,7 @@
     }
     if (inp.brake) car.speed *= Math.pow(.82, dt * 60);
     car.speed = clamp(car.speed, -CAR.maxRev, CAR.max);
+    lastAccel = (car.speed - prev.speed) / Math.max(dt, .001);
 
     car.angle += (car.speed / CAR.wheelbase) * Math.tan(car.steer) * dt;
     car.x += Math.cos(car.angle) * car.speed * dt;
@@ -588,7 +718,7 @@
   function draw(dt) {
     if (!renderer) return;
     const inp = input();
-    syncPlayer(inp);
+    syncPlayer(inp, dt);
     updateCamera(dt);
 
     const active = cameraMode === "chase" ? camera : topCamera;
@@ -694,7 +824,13 @@
       x: Math.round(car.x), y: Math.round(car.y),
       angle: Number(car.angle.toFixed(3)), speed: Number(car.speed.toFixed(1)),
       damage: Math.round(car.damage), elapsed: Number(elapsed.toFixed(2)),
-      sensor: Math.round(nearestDist), hold: Number(hold.toFixed(2))
+      sensor: Math.round(nearestDist), hold: Number(hold.toFixed(2)),
+      wheels: playerMesh ? playerMesh.userData.wheels.length : 0,
+      wheelSteer: playerMesh ? Number(playerMesh.userData.wheels[0].pivot.rotation.y.toFixed(3)) : 0,
+      wheelSpin: playerMesh ? Number(playerMesh.userData.wheels[0].tire.rotation.z.toFixed(2)) : 0,
+      tiltX: playerMesh ? Number(playerMesh.userData.tilt.rotation.x.toFixed(3)) : 0,
+      tiltZ: playerMesh ? Number(playerMesh.userData.tilt.rotation.z.toFixed(3)) : 0,
+      brakeColor: playerMesh ? playerMesh.userData.brakeMat.color.getHexString() : null
     }),
     loadLevel: (i) => loadLevel(i, true),
     restart: () => loadLevel(levelIndex, false)
