@@ -487,8 +487,8 @@
     if (mode === "intro") {
       els.icon.textContent = "🅿️";
       els.title.textContent = "Level " + (levelIndex + 1) + " · " + level.name;
-      els.text.textContent = level.intro;
-      els.primary.textContent = "Start";
+      els.text.textContent = level.intro + " Press W / ↑ or the ▲ button.";
+      els.primary.textContent = "Drive";
     } else if (mode === "win") {
       const stars = computeStars();
       const score = computeScore(stars);
@@ -773,6 +773,7 @@
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) !== -1) e.preventDefault();
     if (!keys[k]) ensureAudio();
     keys[k] = true;
+    if (state === "intro" && ["w", "arrowup", "s", "arrowdown", "a", "arrowleft", "d", "arrowright", " "].indexOf(k) !== -1) hideOverlay();
     if (k === "r") loadLevel(levelIndex, false);
     if (k === "c") toggleCamera();
   });
@@ -785,7 +786,13 @@
 
   document.querySelectorAll("[data-control]").forEach((btn) => {
     const control = btn.dataset.control;
-    const on = (e) => { e.preventDefault(); ensureAudio(); touch[control] = true; btn.classList.add("active"); };
+    const on = (e) => {
+      e.preventDefault();
+      ensureAudio();
+      if (state === "intro") hideOverlay();
+      touch[control] = true;
+      btn.classList.add("active");
+    };
     const off = (e) => { e.preventDefault(); touch[control] = false; btn.classList.remove("active"); };
     btn.addEventListener("pointerdown", on);
     btn.addEventListener("pointerup", off);

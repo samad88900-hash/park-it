@@ -42,7 +42,7 @@ Touch buttons are shown below the canvas on mobile.
 - `style.css` — light/dark UI
 - `game.js` — physics, levels, 3D rendering, audio, storage
 - `three.min.js` — local Three.js r128 (MIT), no runtime CDN
-- `sw.js` — offline cache (`park-it-v3`)
+- `sw.js` — offline cache (`park-it-v4`)
 - `manifest.webmanifest` + `icon.svg` — PWA shell
 
 Free stack only: browser APIs, localStorage, WebAudio, Netlify/any static host.
