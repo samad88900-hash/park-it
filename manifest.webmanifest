@@ -1,0 +1,13 @@
+{
+  "name": "Park It — Free Parking Simulator",
+  "short_name": "Park It",
+  "description": "A free, offline-friendly car parking simulator. Steer, reverse and park perfectly.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fbf8f1",
+  "theme_color": "#fbf8f1",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

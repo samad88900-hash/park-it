@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Park It">
+  <rect width="64" height="64" rx="16" fill="#146b52"/>
+  <path d="M22 46V18h11c7 0 11 4 11 10s-4 10-11 10h-4v8z" fill="#fff"/>
+  <path d="M28 24h4c3 0 5 2 5 4s-2 4-5 4h-4z" fill="#146b52"/>
+  <path d="M12 52h40" stroke="#d8b878" stroke-width="3" stroke-linecap="round"/>
+</svg>
